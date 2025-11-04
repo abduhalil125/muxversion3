@@ -1,0 +1,681 @@
+<!-- templates/dashboard.html -->
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Monitor Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Courier New', monospace;
+            background: #000;
+            color: #00ff00;
+            overflow: hidden;
+            height: 100vh;
+        }
+        
+        #matrix-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            opacity: 0.1;
+        }
+        
+        .container {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+        
+        .header {
+            background: rgba(0, 20, 0, 0.95);
+            border-bottom: 2px solid #00ff00;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .header h1 {
+            font-size: 24px;
+            color: #00ff00;
+            text-shadow: 0 0 10px #00ff00;
+        }
+        
+        .header-right {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+        
+        .time-display {
+            font-size: 16px;
+            color: #00ffff;
+        }
+        
+        .ping-status {
+            padding: 5px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        
+        .ping-online {
+            background: rgba(0, 255, 0, 0.2);
+            border: 1px solid #00ff00;
+        }
+        
+        .ping-offline {
+            background: rgba(255, 0, 0, 0.2);
+            border: 1px solid #ff0000;
+            color: #ff0000;
+        }
+        
+        .btn {
+            padding: 8px 15px;
+            background: rgba(0, 255, 0, 0.2);
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            transition: all 0.3s;
+        }
+        
+        .btn:hover {
+            background: #00ff00;
+            color: #000;
+        }
+        
+        .main-content {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        
+        .left-panel {
+            width: 50%;
+            background: rgba(0, 10, 0, 0.9);
+            border-right: 2px solid #00ff00;
+            display: flex;
+            flex-direction: column;
+            transition: width 0.3s;
+        }
+        
+        .left-panel.expanded {
+            width: 70%;
+        }
+        
+        .right-panel {
+            flex: 1;
+            background: rgba(0, 10, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .panel-header {
+            background: rgba(0, 30, 0, 0.9);
+            padding: 10px 15px;
+            border-bottom: 1px solid #00ff00;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .panel-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+        }
+        
+        .command-input {
+            background: rgba(0, 20, 0, 0.9);
+            border-top: 1px solid #00ff00;
+            padding: 15px;
+        }
+        
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        
+        input[type="text"], select {
+            flex: 1;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+        
+        .quick-commands {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        
+        .output-line {
+            margin-bottom: 5px;
+            padding: 5px;
+            border-left: 3px solid #00ff00;
+            padding-left: 10px;
+        }
+        
+        .output-line.command {
+            color: #00ffff;
+            font-weight: bold;
+        }
+        
+        .output-line.result {
+            color: #00ff00;
+            white-space: pre-wrap;
+        }
+        
+        .output-line.error {
+            color: #ff0000;
+            border-left-color: #ff0000;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .stat-card {
+            background: rgba(0, 30, 0, 0.7);
+            border: 1px solid #00ff00;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        
+        .stat-card h3 {
+            font-size: 14px;
+            color: #00ffff;
+            margin-bottom: 10px;
+        }
+        
+        .stat-value {
+            font-size: 24px;
+            color: #00ff00;
+            font-weight: bold;
+        }
+        
+        .stat-label {
+            font-size: 12px;
+            color: #00ff00;
+            opacity: 0.7;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 10px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00ff00, #00ffff);
+            transition: width 0.5s;
+        }
+        
+        .logs-section {
+            margin-top: 20px;
+        }
+        
+        .log-entry {
+            background: rgba(0, 20, 0, 0.5);
+            border-left: 3px solid #00ff00;
+            padding: 10px;
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+        
+        .log-entry.error {
+            border-left-color: #ff0000;
+        }
+        
+        .log-time {
+            color: #00ffff;
+        }
+        
+        .resize-handle {
+            padding: 2px 8px;
+            cursor: pointer;
+            background: rgba(0, 255, 0, 0.2);
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            font-size: 12px;
+        }
+        
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+        }
+        
+        .modal-content {
+            background: rgba(0, 20, 0, 0.95);
+            margin: 5% auto;
+            padding: 30px;
+            border: 2px solid #00ff00;
+            width: 80%;
+            max-width: 600px;
+            border-radius: 10px;
+        }
+        
+        .modal-close {
+            float: right;
+            font-size: 28px;
+            cursor: pointer;
+            color: #00ff00;
+        }
+        
+        ::-webkit-scrollbar {
+            width: 10px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.5);
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #00ff00;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="matrix-bg"></canvas>
+    
+    <div class="container">
+        <div class="header">
+            <h1>⚡ NETWORK MONITOR DASHBOARD ⚡</h1>
+            <div class="header-right">
+                <div class="time-display" id="current-time"></div>
+                <div class="ping-status" id="ping-status">📡 Checking...</div>
+                <button class="btn" onclick="showSettings()">⚙️ Settings</button>
+                <button class="btn" onclick="logout()">🚪 Logout</button>
+            </div>
+        </div>
+        
+        <div class="main-content">
+            <div class="left-panel" id="left-panel">
+                <div class="panel-header">
+                    <span>💻 COMMAND CENTER</span>
+                    <span class="resize-handle" onclick="togglePanelSize()">⬌</span>
+                </div>
+                
+                <div class="panel-content">
+                    <div class="quick-commands">
+                        <button class="btn" onclick="executeQuick('show ethernet-switching table')">📋 All MAC</button>
+                        <button class="btn" onclick="showVlanInput()">🔍 VLAN Query</button>
+                        <button class="btn" onclick="executeQuick('show interfaces terse')">🔌 Interfaces</button>
+                        <button class="btn" onclick="executeQuick('show vlans')">🏷️ VLANs</button>
+                        <button class="btn" onclick="executeQuick('show system uptime')">⏱️ Uptime</button>
+                        <button class="btn" onclick="executeQuick('show chassis alarms')">⚠️ Alarms</button>
+                    </div>
+                </div>
+                
+                <div class="command-input">
+                    <div class="input-group">
+                        <input type="text" id="command-input" placeholder="Enter command..." onkeypress="handleCommandKey(event)">
+                        <button class="btn" onclick="executeCommand()">▶️ Execute</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="right-panel">
+                <div class="panel-header">
+                    <span>📊 SYSTEM OUTPUT & STATISTICS</span>
+                </div>
+                
+                <div class="panel-content" id="output-panel">
+                    <div class="stats-grid" id="stats-grid">
+                        <div class="stat-card">
+                            <h3>💻 CPU</h3>
+                            <div class="stat-value" id="cpu-value">0%</div>
+                            <div class="progress-bar"><div class="progress-fill" id="cpu-bar"></div></div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>🧠 Memory</h3>
+                            <div class="stat-value" id="mem-value">0%</div>
+                            <div class="progress-bar"><div class="progress-fill" id="mem-bar"></div></div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>💾 Disk</h3>
+                            <div class="stat-value" id="disk-value">0%</div>
+                            <div class="progress-bar"><div class="progress-fill" id="disk-bar"></div></div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>📡 Network</h3>
+                            <div class="stat-label">↓ <span id="net-rx">0</span></div>
+                            <div class="stat-label">↑ <span id="net-tx">0</span></div>
+                        </div>
+                    </div>
+                    
+                    <div class="logs-section">
+                        <h3>📝 Command Log</h3>
+                        <div id="command-log"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="settings-modal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeSettings()">&times;</span>
+            <h2>⚙️ Settings</h2>
+            <br>
+            
+            <h3 style="color: #00ffff; margin-top: 20px;">🔌 SSH Connection (EX4300)</h3>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="ssh-enabled"> Enable SSH Connection
+                </label>
+            </div>
+            <div class="form-group">
+                <label>Switch IP Address:</label>
+                <input type="text" id="switch-ip" placeholder="192.168.1.1">
+            </div>
+            <div class="form-group">
+                <label>SSH Port:</label>
+                <input type="number" id="switch-port" value="22">
+            </div>
+            <div class="form-group">
+                <label>Switch Username:</label>
+                <input type="text" id="switch-username" placeholder="admin">
+            </div>
+            <div class="form-group">
+                <label>Switch Password:</label>
+                <input type="password" id="switch-password">
+            </div>
+            <div class="form-group">
+                <label>SSH Timeout (seconds):</label>
+                <input type="number" id="ssh-timeout" value="10">
+            </div>
+            
+            <h3 style="color: #00ffff; margin-top: 20px;">📱 Telegram Notifications</h3>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="telegram-enabled"> Enable Telegram Notifications
+                </label>
+            </div>
+            <div class="form-group">
+                <label>Telegram Bot Token:</label>
+                <input type="text" id="telegram-token">
+            </div>
+            <div class="form-group">
+                <label>Telegram Chat ID:</label>
+                <input type="text" id="telegram-chat">
+            </div>
+            
+            <h3 style="color: #00ffff; margin-top: 20px;">🌐 Network Monitoring</h3>
+            <div class="form-group">
+                <label>Ping Host:</label>
+                <input type="text" id="ping-host" value="8.8.8.8">
+            </div>
+            <br>
+            <button class="btn" onclick="testConnection()">🔍 Test SSH Connection</button>
+            <button class="btn" onclick="saveSettings()">💾 Save Settings</button>
+            <div id="connection-status" style="margin-top: 15px; padding: 10px; display: none;"></div>
+        </div>
+    </div>
+    
+    <script>
+        const socket = io();
+        let panelExpanded = false;
+        
+        // Matrix background
+        const canvas = document.getElementById('matrix-bg');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        const chars = '01アイウエオ';
+        const fontSize = 14;
+        const columns = canvas.width / fontSize;
+        const drops = Array(Math.floor(columns)).fill(1);
+        
+        setInterval(() => {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#00ff00';
+            ctx.font = fontSize + 'px monospace';
+            
+            for (let i = 0; i < drops.length; i++) {
+                const text = chars[Math.floor(Math.random() * chars.length)];
+                ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+                if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                drops[i]++;
+            }
+        }, 50);
+        
+        // Real-time clock
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('current-time').textContent = 
+                `🕐 ${now.toLocaleTimeString('uz-UZ')} | ${now.toLocaleDateString('uz-UZ')}`;
+        }, 1000);
+        
+        // Socket.IO handlers
+        socket.on('system_stats', (stats) => {
+            if (stats.cpu) {
+                document.getElementById('cpu-value').textContent = stats.cpu.percent.toFixed(1) + '%';
+                document.getElementById('cpu-bar').style.width = stats.cpu.percent + '%';
+            }
+            if (stats.memory) {
+                document.getElementById('mem-value').textContent = stats.memory.percent.toFixed(1) + '%';
+                document.getElementById('mem-bar').style.width = stats.memory.percent + '%';
+            }
+            if (stats.disk) {
+                document.getElementById('disk-value').textContent = stats.disk.percent.toFixed(1) + '%';
+                document.getElementById('disk-bar').style.width = stats.disk.percent + '%';
+            }
+            if (stats.network) {
+                document.getElementById('net-rx').textContent = formatBytes(stats.network.bytes_recv);
+                document.getElementById('net-tx').textContent = formatBytes(stats.network.bytes_sent);
+            }
+        });
+        
+        socket.on('ping_status', (data) => {
+            const elem = document.getElementById('ping-status');
+            if (data.status === 'online') {
+                elem.textContent = `📡 ${data.host} - ONLINE`;
+                elem.className = 'ping-status ping-online';
+            } else {
+                elem.textContent = `📡 ${data.host} - OFFLINE`;
+                elem.className = 'ping-status ping-offline';
+            }
+        });
+        
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1048576) return (bytes / 1024).toFixed(2) + ' KB';
+            if (bytes < 1073741824) return (bytes / 1048576).toFixed(2) + ' MB';
+            return (bytes / 1073741824).toFixed(2) + ' GB';
+        }
+        
+        function addOutput(command, result, type = 'result') {
+            const log = document.getElementById('command-log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.innerHTML = `
+                <span class="log-time">[${new Date().toLocaleTimeString()}]</span>
+                <div class="output-line command">$ ${command}</div>
+                <div class="output-line result">${result}</div>
+            `;
+            log.insertBefore(entry, log.firstChild);
+            
+            if (log.children.length > 50) {
+                log.removeChild(log.lastChild);
+            }
+        }
+        
+        async function executeCommand() {
+            const input = document.getElementById('command-input');
+            const command = input.value.trim();
+            if (!command) return;
+            
+            try {
+                const response = await fetch('/api/execute', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({command})
+                });
+                
+                const data = await response.json();
+                addOutput(command, data.result);
+                input.value = '';
+            } catch (error) {
+                addOutput(command, 'Error: ' + error.message, 'error');
+            }
+        }
+        
+        function executeQuick(command) {
+            document.getElementById('command-input').value = command;
+            executeCommand();
+        }
+        
+        function showVlanInput() {
+            const vlan = prompt('Enter VLAN ID:');
+            if (vlan) {
+                executeQuick(`show ethernet-switching table vlan-id ${vlan}`);
+            }
+        }
+        
+        function handleCommandKey(event) {
+            if (event.key === 'Enter') {
+                executeCommand();
+            }
+        }
+        
+        function togglePanelSize() {
+            panelExpanded = !panelExpanded;
+            const panel = document.getElementById('left-panel');
+            panel.classList.toggle('expanded', panelExpanded);
+        }
+        
+        async function logout() {
+            await fetch('/logout', {method: 'POST'});
+            window.location.href = '/';
+        }
+        
+        function showSettings() {
+            document.getElementById('settings-modal').style.display = 'block';
+            loadSettings();
+        }
+        
+        function closeSettings() {
+            document.getElementById('settings-modal').style.display = 'none';
+        }
+        
+        async function loadSettings() {
+            const response = await fetch('/api/config');
+            const config = await response.json();
+            document.getElementById('telegram-enabled').checked = config.telegram_enabled;
+            document.getElementById('ping-host').value = config.ping_host;
+            document.getElementById('ssh-enabled').checked = config.ssh_enabled;
+            document.getElementById('switch-ip').value = config.switch_ip;
+            document.getElementById('switch-port').value = config.switch_port;
+            document.getElementById('switch-username').value = config.switch_username;
+            document.getElementById('ssh-timeout').value = config.ssh_timeout;
+        }
+        
+        async function saveSettings() {
+            const data = {
+                telegram_enabled: document.getElementById('telegram-enabled').checked,
+                telegram_bot_token: document.getElementById('telegram-token').value,
+                telegram_chat_id: document.getElementById('telegram-chat').value,
+                ping_host: document.getElementById('ping-host').value,
+                ssh_enabled: document.getElementById('ssh-enabled').checked,
+                switch_ip: document.getElementById('switch-ip').value,
+                switch_port: document.getElementById('switch-port').value,
+                switch_username: document.getElementById('switch-username').value,
+                switch_password: document.getElementById('switch-password').value,
+                ssh_timeout: document.getElementById('ssh-timeout').value
+            };
+            
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data)
+            });
+            
+            closeSettings();
+            alert('✅ Settings saved! Restart may be required for SSH changes.');
+        }
+        
+        async function testConnection() {
+            const statusDiv = document.getElementById('connection-status');
+            statusDiv.style.display = 'block';
+            statusDiv.style.background = 'rgba(255, 255, 0, 0.2)';
+            statusDiv.style.border = '1px solid #ffff00';
+            statusDiv.style.color = '#ffff00';
+            statusDiv.textContent = '🔄 Testing connection...';
+            
+            try {
+                const response = await fetch('/api/execute', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({command: 'show version | match Hostname'})
+                });
+                
+                const data = await response.json();
+                
+                if (data.success && !data.result.includes('ERROR')) {
+                    statusDiv.style.background = 'rgba(0, 255, 0, 0.2)';
+                    statusDiv.style.border = '1px solid #00ff00';
+                    statusDiv.style.color = '#00ff00';
+                    statusDiv.textContent = '✅ Connection successful!\n\n' + data.result;
+                } else {
+                    statusDiv.style.background = 'rgba(255, 0, 0, 0.2)';
+                    statusDiv.style.border = '1px solid #ff0000';
+                    statusDiv.style.color = '#ff0000';
+                    statusDiv.textContent = '❌ Connection failed!\n\n' + data.result;
+                }
+            } catch (error) {
+                statusDiv.style.background = 'rgba(255, 0, 0, 0.2)';
+                statusDiv.style.border = '1px solid #ff0000';
+                statusDiv.style.color = '#ff0000';
+                statusDiv.textContent = '❌ Connection error: ' + error.message;
+            }
+        }
+        
+        // Load logs on startup
+        async function loadLogs() {
+            const response = await fetch('/api/logs');
+            const data = await response.json();
+            data.logs.reverse().forEach(log => {
+                addOutput(log.command, log.result, log.status === 'error' ? 'error' : 'result');
+            });
+        }
+        
+        loadLogs();
+    </script>
+</body>
+</html>
